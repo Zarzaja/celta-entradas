@@ -1,0 +1,141 @@
+# Poner el monitor en GitHub Actions (gratis, 24/7, sin PC ni móvil)
+
+El monitor corre en la nube de GitHub **cada 5 minutos** y te manda un Telegram
+en cuanto salgan las entradas del **Celta – RC Deportivo** (Jornada 18 · 03/01/2027).
+
+---
+
+## Paso 0 — Activa tu bot (1 minuto)
+
+1. En Telegram, abre **@Celta_depor_bot** y mándale `hola`.
+2. Vuelve a mí con `ya` y te confirmo con un ✅ que los avisos llegan.
+
+## Paso 1 — Crea el repositorio
+
+1. Entra en <https://github.com> (si no tienes cuenta, créala — es gratis).
+2. **+ → New repository**
+3. Nombre: `celta-entradas` · **Public** ← importante, en un repo público
+   Actions es ilimitado y gratis; en privado se come los 2.000 min/mes gratis.
+4. **Create repository** (sin README ni .gitignore).
+
+## Paso 2 — Sube los dos archivos
+
+Dentro del repo: **Add file → Upload files** → arrastra `monitor.py` y
+`state.json` (van en la raíz) → **Commit changes**.
+
+## Paso 3 — Crea la receta de Actions
+
+**Add file → Create new file** → escribe exactamente:
+
+```
+.github/workflows/vigila-entradas.yml
+```
+
+(y GitHub creará las carpetas solo). Pega dentro todo el contenido del archivo
+`.github/workflows/vigila-entradas.yml` que viene en este paquete
+(y abajo está, por si quieres copiarlo de aquí) → **Commit changes**.
+
+<details>
+<summary>Contenido del workflow (clic para copiar)</summary>
+
+```yaml
+name: 🎯 Vigilar entradas Celta – Deportivo
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      probar:
+        description: 'Enviar mensaje de prueba a Telegram'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vigila-entradas
+  cancel-in-progress: false
+
+jobs:
+  vigilar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Comprobar secretos
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+        run: |
+          if [ -z "$TG_BOT_TOKEN" ]; then
+            echo "::error::Falta el secreto TG_BOT_TOKEN (Settings -> Secrets and variables -> Actions)"
+            exit 1
+          fi
+
+      - name: Vigilar entradas (o probar)
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          if [ "${{ github.event.inputs.probar }}" = "true" ]; then
+            python3 monitor.py --test
+          else
+            python3 monitor.py --once
+          fi
+
+      - name: Guardar estado (evita avisos repetidos)
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state.json
+          git diff --cached --quiet || git commit -m "actualizar estado [skip ci]"
+          git push
+```
+
+</details>
+
+## Paso 4 — Los secretos (el token NO se sube al repo)
+
+**Settings → Secrets and variables → Actions → New repository secret**, dos veces:
+
+| Nombre | Valor |
+|---|---|
+| `TG_BOT_TOKEN` | tu token de BotFather (el que me pasaste) |
+| `TG_CHAT_ID` | te lo doy yo cuando me confirmes el `hola` del Paso 0 |
+
+> El token nunca se escribe en los archivos: solo vive cifrado en Secrets.
+> Si algún día se filtra, BotFather → tu bot → `/revoke` y actualiza el secreto.
+
+## Paso 5 — Pruébalo
+
+Pestaña **Actions** (si pregunta, **Enable**) → **Vigilar entradas Celta – Deportivo**
+→ **Run workflow** → marca **probar** → **Run workflow**.
+
+En un par de minutos debe llegarte un Telegram: `✅ Monitor de entradas Celta funcionando`.
+
+## Paso 6 — Listo, a esperar
+
+A partir de ahí corre solo cada 5 minutos, 24/7, gratis. Cuando detecte la venta:
+
+> 🚨 **¡ENTRADAS A LA VENTA!** Celta – RC Deportivo → botón COMPRA AHORA
+
+- **Ver si funciona**: pestaña Actions (✅ verde) y `state.json` del repo (se
+  actualiza solo con cada comprobación).
+- **Pausarlo**: Actions → workflow → … → Disable workflow.
+- **Cambiar de partido**: editar el workflow y añadir al paso los argumentos
+  `--jornada "Jornada 20" --fecha "17/01/2027"`.
+
+## Notas honestas
+
+- **Cada 5 minutos es el mínimo de GitHub Actions** (aunque pongas `* * * * *`
+  no correrá más a menudo) y alguna ejecución puede retrasarse unos minutos
+  cuando GitHub está saturado. Para «al instante» de verdad, la opción es
+  Termux en el móvil (cada 60 s) — o combinar ambos.
+- Si prefieres repo **privado**, cambia el cron por `0 * * * *` (cada hora)
+  para que no superes los 2.000 min/mes gratis.
+- Los cron solo corren en la rama por defecto (`main`).
+- Tras 60 días sin actividad en el repo, GitHub puede pausar los workflows
+  programados: se reactivan desde la pestaña Actions con un clic.
